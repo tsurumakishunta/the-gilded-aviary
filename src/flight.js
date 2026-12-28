@@ -81,29 +81,25 @@ export const tourPath=new T.CatmullRomCurve3(path,true)
 tourPath.arcLengthDivisions=2200
 export function flight(env,solid,ui){
   const bird=makeBird(env),camera=env.camera,keys=new Set()
-  let p=start.clone(),yaw=startYaw,pitch=-.079,speed=0,dy=0,bank=0,turn=0,first=false,auto=false,meters=0
+  let p=start.clone(),yaw=startYaw,pitch=-.079,speed=0,dy=0,bank=0,turn=0,auto=false,meters=0
   let drift=0,desiredDrift=0,drag=null,finger=null,joyX=0,joyY=0,used=false,offset=1,baseFov=50,lastHeading=yaw,time=0
   const now=V(),target=V(),cp=V(),delta=V()
-  const input=()=>{if(!used){document.body.classList.add('flying');used=true};if(auto)setAuto(false)}
-  function setView(){
-    first=!first
-    ui.view.setAttribute('aria-pressed',first)
-    ui.view.title=first?'鳥を表示する (V)':'鳥の目で見る (V)'
-    ui.view.setAttribute('aria-label',ui.view.title)
-  }
+  let intro=1
+  const reducedMotion=matchMedia('(prefers-reduced-motion:reduce)')
   function setAuto(value){
-    if(value){
-      reset()
-      ui.tour.querySelector('span').textContent='自由飛行'
-      document.body.classList.add('flying');used=true
-    }else ui.tour.querySelector('span').textContent='自動飛行'
-    auto=value;ui.tour.setAttribute('aria-pressed',auto)
+    if(value)reset()
+    auto=value
+    ui.mode(auto)
+  }
+  function toggleAuto(){setAuto(!auto)}
+  function input(){
+    if(auto)setAuto(false)
+    used=true
   }
   function reset(){
-    if(auto)setAuto(false)
     keys.clear();release()
     p.copy(start);desiredDrift=drift=speed=dy=turn=bank=meters=0;pitch=-.079;yaw=lastHeading=startYaw;offset=1
-    used=false;document.body.classList.remove('flying')
+    used=false
   }
   function release(){
     drag=finger=null;joyX=joyY=0
@@ -111,43 +107,39 @@ export function flight(env,solid,ui){
     document.body.classList.remove('grabbing')
     ui.raise.classList.remove('active');ui.dive.classList.remove('active')
   }
-  const actions={KeyR:reset,KeyV:setView,KeyT:()=>setAuto(!auto),KeyH:ui.hide,KeyF:ui.full,KeyM:ui.sound,Slash:ui.help}
+  const actions={KeyR:reset,KeyV:ui.view,KeyT:toggleAuto,KeyH:ui.hide,KeyF:ui.full,KeyM:ui.sound,Slash:ui.help}
   const valid=['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','ShiftLeft','ShiftRight']
   addEventListener('keydown',e=>{
     if(e.metaKey||e.altKey||e.ctrlKey||e.isComposing)return
-    if(e.code==='Escape'){
-      if(ui.open())ui.help()
-      else if(auto)setAuto(false)
-      else if(document.body.classList.contains('hidden'))ui.hide()
-      return
-    }
-    if(ui.open()&&e.code!=='Slash')return
+    if(e.defaultPrevented||ui.open()||ui.title)return
     if(e.code==='Space'&&document.activeElement.matches('button:focus-visible'))return
     if(actions[e.code]){e.preventDefault();if(!e.repeat)actions[e.code]();return}
-    if(valid.includes(e.code)){e.preventDefault();input();keys.add(e.code)}
+    if(valid.includes(e.code)){e.preventDefault();if(e.repeat&&!keys.has(e.code))return;input();keys.add(e.code)}
   })
   addEventListener('keyup',e=>keys.delete(e.code))
   addEventListener('blur',()=>{keys.clear();release()})
-  ui.tour.onclick=actions.KeyT
-  ui.view.onclick=setView
-  ui.reset.onclick=()=>{reset();ui.help()}
   const canvas=env.render.domElement
   canvas.addEventListener('pointerdown',e=>{
-    if(drag!==null||e.button!==0&&e.button!==2)return
+    if(ui.title||ui.open()||drag!==null||e.button!==0&&e.button!==2)return
     canvas.setPointerCapture(e.pointerId)
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY}
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false}
     document.body.classList.add('grabbing')
   })
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('pointermove',e=>{
     if(!drag||drag.id!==e.pointerId)return
+    if(!drag.moved&&hypot(e.clientX-drag.x,e.clientY-drag.y)<7)return
+    drag.moved=true
     input()
     let gain=e.pointerType==='touch'?.0056:.004
     yaw+=(e.clientX-drag.x)*gain
     pitch=clamp(pitch-(e.clientY-drag.y)*gain,-1.33,1.29)
     drag.x=e.clientX;drag.y=e.clientY
   })
-  canvas.addEventListener('dblclick',()=>{pitch=-.079})
+  canvas.addEventListener('pointerup',e=>{
+    if(drag?.id===e.pointerId&&!drag.moved&&e.button===0)ui.toggleTools()
+  })
+  canvas.addEventListener('dblclick',()=>{if(!auto)pitch=-.079})
   canvas.addEventListener('wheel',e=>{
     e.preventDefault();input()
     pitch=clamp(pitch-e.deltaY*.0009,-1.33,1.29)
@@ -220,9 +212,10 @@ export function flight(env,solid,ui){
     }
   }
   function tick(dt){
-    if(ui.open()){keys.clear();dt=0}
+    if(ui.open()){keys.clear();release();dt=0}
+    const first=ui.first&&!ui.title
     time+=dt
-    if(auto)runTour(dt);else steer(dt)
+    if(!ui.title&&!ui.open()){if(auto)runTour(dt);else steer(dt)}
     let angular=angleDiff(lastHeading,yaw)/max(.01,dt)
     bank=ease(bank,clamp(-angular*.38,-.63,.63),5.1,dt)
     lastHeading=yaw
@@ -230,6 +223,16 @@ export function flight(env,solid,ui){
     baseFov=50+clamp((1.17-aspect)*42,0,27)
     camera.fov=ease(camera.fov,baseFov+abs(speed)*.17,5,dt)
     if(!used&&speed===0)camera.fov=baseFov
+    // Use the same live view behind the title, then ease the lens back to the bird.
+    const portrait=aspect<=1
+    intro=ui.title ? 1 : reducedMotion.matches ? 0 : max(0,intro-dt/1.45)
+    const amount=smooth(0,1,intro)
+    const sway=reducedMotion.matches?0:.008*sin(time*.29)
+    camera.fov=mix(camera.fov,portrait?79:47.7,amount)
+    if(amount>0){
+      const dx=portrait?0:-.168+sway
+      camera.setViewOffset(aspect,1,dx*aspect*amount,portrait ? .055*amount : 0,aspect,1)
+    }else if(camera.view?.enabled)camera.clearViewOffset()
     camera.updateProjectionMatrix()
     camera.rotation.set(pitch+.0025*sin(time*1.3),-yaw,bank*.137,'YXZ')
     const length=(first?.38:6.9+abs(speed)*.018)*max(1,.96/aspect)
@@ -254,5 +257,5 @@ export function flight(env,solid,ui){
     ui.update(p,yaw,speed,time,auto)
     return time
   }
-  return {tick,reset}
+  return {tick,reset,setAuto,toggleAuto}
 }

@@ -28,10 +28,10 @@ try{
  const page=await browser.newPage({viewport:{width:1120,height:680}})
  page.on('pageerror',e=>console.error(e))
  await page.goto(pathToFileURL(file).href)
- await page.evaluate(()=>{window.step(1);document.querySelector('#tour').click()})
+ await page.evaluate(()=>{window.step(1);document.querySelector('#start').click()})
  await page.waitForTimeout(880)
  if(process.argv.includes('--inspect')){
-  await page.keyboard.press('v');await page.keyboard.press('h')
+  await page.keyboard.press('v')
   await page.evaluate(()=>window.step(2))
   await page.waitForTimeout(650)
   for(let [n,p,c] of [['fall',[-104,25,59],[-59,16,21]],['village',[-109,29,82],[-142,16,54]],['gate',[49,36,74],[27,36,45]],['rim',[304,245,304],[140,85,70]],['above',[28,543,25],[0,3,0]]]){
